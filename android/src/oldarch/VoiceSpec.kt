@@ -15,7 +15,7 @@ abstract class VoiceSpec internal constructor(context: ReactApplicationContext) 
 
   // For compatibility with VoiceModule (shared between old/new arch)
   protected open fun getVoice(): Voice {
-    throw UnsupportedOperationException("getVoice() must be implemented by subclass")
+    throw NotImplementedError("getVoice() must be implemented by subclass")
   }
 
   abstract fun destroySpeech(callback: Callback)
@@ -29,6 +29,8 @@ abstract class VoiceSpec internal constructor(context: ReactApplicationContext) 
   abstract fun isSpeechAvailable(callback: Callback)
 
   abstract fun getSpeechRecognitionServices(promise: Promise)
+
+  abstract fun getSupportedLocales(promise: Promise)
 
   abstract fun isRecognizing(callback: Callback)
 

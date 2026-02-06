@@ -16,6 +16,7 @@ export interface Spec extends TurboModule {
   isSpeechAvailable: (
     callback: (isAvailable: boolean, error: string) => void,
   ) => void;
+  getSupportedLocales(): Promise<{ locales: string[]; installedLocales: string[] }>;
   isRecognizing: (callback: (isRecognizing: boolean) => void) => void;
   /**
    * Add an event listener for speech recognition events
