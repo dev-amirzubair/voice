@@ -29,6 +29,9 @@ const LINKING_ERROR =
 //@ts-expect-error - Check if TurboModules are enabled (new architecture)
 const isTurboModuleEnabled = global.__turboModuleProxy != null;
 
+//@ts-expect-error - Check if Bridgeless mode is enabled
+const isBridgelessEnabled = global.RN$Bridgeless === true;
+
 // Try to get the native module - with fallback for Bridgeless mode
 const getVoiceModule = () => {
   // Try TurboModule first if enabled
@@ -85,12 +88,10 @@ class RCTVoice {
   private _loaded: boolean;
   private _listeners: EventSubscription[];
   private _events: Required<SpeechEvents> & Required<TranscriptionEvents>;
-  private _needsListenerUpdate: boolean;
 
   constructor() {
     this._loaded = false;
     this._listeners = [];
-    this._needsListenerUpdate = false;
     this._events = {
       onSpeechStart: () => {},
       onSpeechRecognized: () => {},
@@ -114,12 +115,12 @@ class RCTVoice {
         }
       });
 
-      this._listeners = [];
+      this._listeners = JSON.parse(JSON.stringify([]));
     }
   }
 
   destroy() {
-    if (!this._loaded || this._listeners.length === 0) {
+    if (!this._loaded && !this._listeners) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
@@ -134,7 +135,7 @@ class RCTVoice {
     });
   }
   destroyTranscription() {
-    if (!this._loaded || this._listeners.length === 0) {
+    if (!this._loaded && !this._listeners) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
@@ -144,7 +145,7 @@ class RCTVoice {
         } else {
           if (this._listeners?.length > 0) {
             this._listeners.forEach((listener) => listener.remove());
-            this._listeners = [];
+            this._listeners = JSON.parse(JSON.stringify([]));
           }
           resolve();
         }
@@ -185,8 +186,12 @@ class RCTVoice {
     });
   }
   startTranscription(url: string, locale: string, options = {}) {
-    // Ensure listeners are set up BEFORE starting transcription
-    this._setupListeners();
+    if (!this._loaded && !this._listeners && voiceEmitter !== null) {
+      this._listeners = (Object.keys(this._events) as TranscriptionEvent[]).map(
+        (key: TranscriptionEvent) =>
+          voiceEmitter.addListener(key, this._events[key]),
+      );
+    }
 
     return new Promise<void>((resolve, reject) => {
       const callback = (error: string) => {
@@ -217,7 +222,7 @@ class RCTVoice {
     });
   }
   stop() {
-    if (!this._loaded || this._listeners.length === 0) {
+    if (!this._loaded && !this._listeners) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
@@ -231,7 +236,7 @@ class RCTVoice {
     });
   }
   stopTranscription() {
-    if (!this._loaded || this._listeners.length === 0) {
+    if (!this._loaded && !this._listeners) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
@@ -245,7 +250,7 @@ class RCTVoice {
     });
   }
   cancel() {
-    if (!this._loaded || this._listeners.length === 0) {
+    if (!this._loaded && !this._listeners) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
@@ -259,11 +264,11 @@ class RCTVoice {
     });
   }
   cancelTranscription() {
-    if (!this._loaded || this._listeners.length === 0) {
+    if (!this._loaded && !this._listeners) {
       return Promise.resolve();
     }
     return new Promise<void>((resolve, reject) => {
-      Voice.cancelTranscription((error?: string) => {
+      Voice.cancelSpeech((error?: string) => {
         if (error) {
           reject(new Error(error));
         } else {
@@ -299,6 +304,10 @@ class RCTVoice {
     return Voice.getSpeechRecognitionServices();
   }
 
+  getSupportedLocales(): Promise<{ locales: string[]; installedLocales: string[] }> {
+    return Voice.getSupportedLocales();
+  }
+
   isRecognizing(): Promise<0 | 1> {
     return new Promise((resolve) => {
       Voice.isRecognizing((isRecognizing: 0 | 1) => resolve(isRecognizing));
@@ -306,92 +315,60 @@ class RCTVoice {
   }
 
   set onSpeechStart(fn: (e: SpeechStartEvent) => void) {
-    if (this._events.onSpeechStart !== fn) {
-      this._events.onSpeechStart = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechStart = fn;
+    this._setupListeners();
   }
 
   set onTranscriptionStart(fn: (e: TranscriptionStartEvent) => void) {
-    if (this._events.onTranscriptionStart !== fn) {
-      this._events.onTranscriptionStart = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onTranscriptionStart = fn;
+    this._setupListeners();
   }
 
   set onSpeechRecognized(fn: (e: SpeechRecognizedEvent) => void) {
-    if (this._events.onSpeechRecognized !== fn) {
-      this._events.onSpeechRecognized = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechRecognized = fn;
+    this._setupListeners();
   }
 
   set onSpeechEnd(fn: (e: SpeechEndEvent) => void) {
-    if (this._events.onSpeechEnd !== fn) {
-      this._events.onSpeechEnd = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechEnd = fn;
+    this._setupListeners();
   }
 
   set onTranscriptionEnd(fn: (e: SpeechEndEvent) => void) {
-    if (this._events.onTranscriptionEnd !== fn) {
-      this._events.onTranscriptionEnd = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onTranscriptionEnd = fn;
+    this._setupListeners();
   }
   set onSpeechError(fn: (e: SpeechErrorEvent) => void) {
-    if (this._events.onSpeechError !== fn) {
-      this._events.onSpeechError = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechError = fn;
+    this._setupListeners();
   }
 
   set onTranscriptionError(fn: (e: TranscriptionErrorEvent) => void) {
-    if (this._events.onTranscriptionError !== fn) {
-      this._events.onTranscriptionError = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onTranscriptionError = fn;
+    this._setupListeners();
   }
 
   set onSpeechResults(fn: (e: SpeechResultsEvent) => void) {
-    if (this._events.onSpeechResults !== fn) {
-      this._events.onSpeechResults = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechResults = fn;
+    this._setupListeners();
   }
 
   set onTranscriptionResults(fn: (e: TranscriptionResultsEvent) => void) {
-    if (this._events.onTranscriptionResults !== fn) {
-      this._events.onTranscriptionResults = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onTranscriptionResults = fn;
+    this._setupListeners();
   }
 
   set onSpeechPartialResults(fn: (e: SpeechResultsEvent) => void) {
-    if (this._events.onSpeechPartialResults !== fn) {
-      this._events.onSpeechPartialResults = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechPartialResults = fn;
+    this._setupListeners();
   }
   set onSpeechVolumeChanged(fn: (e: SpeechVolumeChangeEvent) => void) {
-    if (this._events.onSpeechVolumeChanged !== fn) {
-      this._events.onSpeechVolumeChanged = fn;
-      this._needsListenerUpdate = true;
-    }
+    this._events.onSpeechVolumeChanged = fn;
+    this._setupListeners();
   }
 
-  /**
-   * Sets up event listeners for all registered event handlers.
-   * This method is called before starting recognition to ensure listeners are active.
-   * Listeners are only updated when handlers have changed (tracked via _needsListenerUpdate).
-   */
   private _setupListeners() {
     if (voiceEmitter === null) {
-      return;
-    }
-    
-    // Only update listeners if handlers have changed or listeners haven't been set up yet
-    if (!this._needsListenerUpdate && this._loaded && this._listeners.length > 0) {
       return;
     }
     
@@ -407,13 +384,10 @@ class RCTVoice {
       this._listeners = [];
     }
     
-    // Set up listeners for all events (both Speech and Transcription events)
+    // Set up listeners for all events
     const newListeners: EventSubscription[] = [];
-    const allEventKeys = [
-      ...(Object.keys(this._events) as (SpeechEvent | TranscriptionEvent)[]),
-    ];
     
-    allEventKeys.forEach((key: SpeechEvent | TranscriptionEvent) => {
+    (Object.keys(this._events) as SpeechEvent[]).forEach((key: SpeechEvent) => {
       const handler = this._events[key];
       
       if (!handler || typeof handler !== 'function') {
@@ -437,7 +411,6 @@ class RCTVoice {
     
     this._listeners = newListeners;
     this._loaded = true;
-    this._needsListenerUpdate = false;
   }
 }
 
@@ -455,5 +428,4 @@ export type {
   TranscriptionStartEvent,
   TranscriptionResultsEvent,
 };
-export { isTranscriptionSegmentArray } from './VoiceModuleTypes';
 export default new RCTVoice();

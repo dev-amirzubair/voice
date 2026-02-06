@@ -39,6 +39,10 @@ abstract class VoiceSpec internal constructor(context: ReactApplicationContext) 
     getVoice().getSpeechRecognitionServices(promise)
   }
 
+  override fun getSupportedLocales(promise: Promise) {
+    getVoice().getSupportedLocales(promise)
+  }
+
   override fun isRecognizing(callback: Callback) {
     getVoice().isRecognizing(callback)
   }

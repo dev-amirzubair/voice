@@ -50,6 +50,11 @@ class VoiceModule internal constructor(context: ReactApplicationContext) :
   }
 
   @ReactMethod
+  override fun getSupportedLocales(promise: Promise) {
+    voiceInstance.getSupportedLocales(promise)
+  }
+
+  @ReactMethod
   override fun isRecognizing(callback: Callback) {
     voiceInstance.isRecognizing(callback)
   }

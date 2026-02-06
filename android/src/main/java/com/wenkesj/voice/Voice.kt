@@ -5,14 +5,18 @@ import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.util.Log
 import androidx.annotation.Nullable
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Callback
@@ -23,6 +27,7 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.PermissionAwareActivity
 import java.util.Locale
+import java.util.concurrent.Executors
 
 
 /**
@@ -38,44 +43,16 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
 
   private fun getLocale(locale: String?): String {
     if (locale != null && locale.isNotEmpty()) {
-      // Normalize locale format (e.g., "id" -> "id-ID", "ur" -> "ur-PK")
-      val normalizedLocale = normalizeLocale(locale)
-      Log.d("ASR", "Using provided locale: $locale -> $normalizedLocale")
-      return normalizedLocale
+      return locale
     }
-    val defaultLocale = Locale.getDefault().toString()
-    Log.d("ASR", "Using default locale: $defaultLocale")
-    return defaultLocale
-  }
-  
-  private fun normalizeLocale(locale: String): String {
-    // Handle common locale formats
-    val parts = locale.split("-", "_")
-    val language = parts[0].lowercase()
-    
-    // Map common language codes to full locale codes
-    val localeMap = mapOf(
-      "id" to "id-ID",  // Indonesian
-      "in" to "id-ID",  // Indonesian (alternative)
-      "ur" to "ur-PK",  // Urdu (Pakistan)
-      "hi" to "hi-IN",  // Hindi
-      "en" to "en-US",  // English (default to US)
-      "ms" to "ms-MY",  // Malay (Malaysia)
-      "ar" to "ar-SA",  // Arabic
-      "bn" to "bn-BD",  // Bengali
-    )
-    
-    // If it's already in format "lang-COUNTRY", return as is
-    if (parts.size >= 2) {
-      return locale.replace("_", "-")
-    }
-    
-    // Otherwise, try to map it
-    return localeMap[language] ?: locale
+    // Default to device locale, fallback to en-US
+    val deviceLocale = Locale.getDefault()
+    return "${deviceLocale.language}-${deviceLocale.country}".takeIf { deviceLocale.country.isNotEmpty() } 
+      ?: deviceLocale.language.takeIf { it.isNotEmpty() } 
+      ?: "en-US"
   }
 
   private fun startListening(opts: ReadableMap) {
-    Log.d("ASR", "startListening called with locale: ${this.locale}")
     if (speech != null) {
       speech?.destroy()
       speech = null
@@ -106,10 +83,8 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
     }
 
     speech?.setRecognitionListener(this)
-    Log.d("ASR", "startListening() - RecognitionListener set")
 
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-    Log.d("ASR", "startListening() - Intent created")
     
     // Set default language model if not specified
     var languageModelSet = false
@@ -140,51 +115,12 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
         }
 
         "EXTRA_MAX_RESULTS" -> {
-          // Support both string (legacy) and number (new) for backward compatibility
-          if (opts.hasKey(key) && !opts.isNull(key)) {
-            val value = when (opts.getType(key)) {
-              com.facebook.react.bridge.ReadableType.String -> {
-                // Legacy string format - convert to number
-                try {
-                  opts.getString(key)?.toIntOrNull()
-                } catch (e: Exception) {
-                  null
-                }
-              }
-              else -> {
-                // New number format
-                try {
-                  opts.getDouble(key).toInt()
-                } catch (e: Exception) {
-                  null
-                }
-              }
-            }
-            if (value != null) {
-              intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, value)
-            }
-          }
+          val extras = opts.getDouble(key)
+          intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, extras.toInt())
         }
 
         "EXTRA_PARTIAL_RESULTS" -> {
-          // Support both string (legacy) and boolean (new) for backward compatibility
-          if (opts.hasKey(key) && !opts.isNull(key)) {
-            val value = when (opts.getType(key)) {
-              com.facebook.react.bridge.ReadableType.String -> {
-                // Legacy string format - convert to boolean
-                opts.getString(key)?.lowercase() == "true"
-              }
-              else -> {
-                // New boolean format
-                try {
-                  opts.getBoolean(key)
-                } catch (e: Exception) {
-                  false
-                }
-              }
-            }
-            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, value)
-          }
+          intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, opts.getBoolean(key))
         }
 
         "EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS" -> {
@@ -218,9 +154,7 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
       )
     }
 
-    // Set locale - ensure it's in the correct format
     val localeString = getLocale(this.locale)
-    Log.d("ASR", "Setting locale to: $localeString")
     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeString)
     
     // Add language preference hint for better recognition
@@ -229,28 +163,21 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
     // Enable partial results by default for better UX
     if (!opts.hasKey("EXTRA_PARTIAL_RESULTS")) {
       intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-      Log.d("ASR", "startListening() - Partial results enabled by default")
     }
     
-    Log.d("ASR", "startListening() - Calling speech?.startListening()")
     speech?.startListening(intent)
-    Log.d("ASR", "startListening() - startListening() called")
   }
 
   private fun startSpeechWithPermissions(locale: String, opts: ReadableMap, callback: Callback) {
     this.locale = locale
-    Log.d("ASR", "startSpeechWithPermissions() - Locale: $locale")
 
     val mainHandler = Handler(reactContext.mainLooper)
     mainHandler.post {
       try {
-        Log.d("ASR", "startSpeechWithPermissions() - Starting recognition")
         startListening(opts)
         isRecognizing = true
-        Log.d("ASR", "startSpeechWithPermissions() - Recognition started successfully")
         callback.invoke(false)
       } catch (e: Exception) {
-        Log.e("ASR", "startSpeechWithPermissions() - Error: ${e.message}", e)
         callback.invoke(e.message)
       }
     }
@@ -357,35 +284,120 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
     val mainHandler = Handler(reactContext.mainLooper)
     mainHandler.post {
       try {
-        Log.d("ASR", "getSpeechRecognitionServices() - Starting to query services")
-        // RecognitionService.SERVICE_INTERFACE is the action string for recognition services
         val intent = Intent(RecognitionService.SERVICE_INTERFACE)
-        // Use MATCH_DEFAULT_ONLY to get only services that can handle the intent by default
         val services = reactContext.packageManager
           .queryIntentServices(intent, PackageManager.MATCH_DEFAULT_ONLY)
         
-        Log.d("ASR", "getSpeechRecognitionServices() - Found ${services.size} services")
         val serviceNames = Arguments.createArray()
-        
-        if (services.isEmpty()) {
-          Log.w("ASR", "getSpeechRecognitionServices() - No recognition services found on device")
-        } else {
-          for (service in services) {
-            val packageName = service.serviceInfo.packageName
-            Log.d("ASR", "getSpeechRecognitionServices() - Service: $packageName")
-            serviceNames.pushString(packageName)
-          }
+        for (service in services) {
+          serviceNames.pushString(service.serviceInfo.packageName)
         }
-
-        Log.d("ASR", "getSpeechRecognitionServices() - Resolving promise with ${serviceNames.size()} services")
         promise.resolve(serviceNames)
       } catch (e: Exception) {
-        Log.e("ASR", "getSpeechRecognitionServices() - Error: ${e.message}", e)
-        e.printStackTrace()
         promise.reject("GET_SERVICES_ERROR", e.message ?: "Failed to get speech recognition services", e)
       }
     }
   }
+
+  fun getSupportedLocales(promise: Promise) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val result =
+                    Arguments.createMap().apply {
+                        putArray("locales", Arguments.createArray())
+                        putArray("installedLocales", Arguments.createArray())
+                    }
+
+            promise.resolve(result)
+            return
+        }
+
+
+        var serviceComponent: ComponentName? = null
+
+        var didResolve = false
+
+        // Speech Recognizer can only be ran on main thread
+        Handler(reactContext.mainLooper).post {
+            val recognizer =
+                    if (serviceComponent != null) {
+                        SpeechRecognizer.createSpeechRecognizer(
+                                reactContext,
+                                serviceComponent,
+                        )
+                    } else {
+                        SpeechRecognizer.createOnDeviceSpeechRecognizer(reactContext)
+                    }
+
+            val recognizerIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+
+            recognizer?.checkRecognitionSupport(
+                    recognizerIntent,
+                    Executors.newSingleThreadExecutor(),
+                    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+                    object : RecognitionSupportCallback {
+                        override fun onSupportResult(recognitionSupport: RecognitionSupport) {
+                            Log.d(
+                                    "VoiceGetSupportedLocales",
+                                    "onSupportResult() called with recognitionSupport: $recognitionSupport"
+                            )
+                            // Seems to get called twice when using `createSpeechRecognizer()`
+                            if (didResolve) {
+                                return
+                            }
+                            didResolve = true
+                            // These languages are supported but need to be downloaded before use.
+                            val installedLocales = recognitionSupport.installedOnDeviceLanguages
+
+                            val locales =
+                                    recognitionSupport
+                                            .supportedOnDeviceLanguages
+                                            .union(installedLocales)
+                                            .union(recognitionSupport.onlineLanguages)
+                                            .sorted()
+                            val result =
+                                    Arguments.createMap().apply {
+                                        putArray("locales", Arguments.fromList(locales))
+                                        putArray(
+                                                "installedLocales",
+                                                Arguments.fromList(installedLocales)
+                                        )
+                                    }
+
+                            promise.resolve(result)
+                            recognizer.destroy()
+                        }
+
+                        override fun onError(error: Int) {
+                            Log.e(
+                                    "ExpoSpeechService",
+                                    "getSupportedLocales.onError() called with error code: $error"
+                            )
+                            // This is a workaround for when both the onSupportResult and onError
+                            // callbacks are called
+                            // This occurs when providing some packages such as
+                            // com.google.android.tts
+                            // com.samsung.android.bixby.agent usually errors though
+                            Handler(reactContext.mainLooper)
+                                    .postDelayed(
+                                            {
+                                                if (didResolve) {
+                                                    return@postDelayed
+                                                }
+                                                promise.reject(
+                                                        "error_$error",
+                                                        "Failed to retrieve supported locales with error: $error",
+                                                        Throwable(),
+                                                )
+                                            },
+                                            50
+                                    )
+
+                            recognizer.destroy()
+                        }
+                    },
+            )
+        }
+    }
 
   private fun isPermissionGranted(): Boolean {
     val permission = Manifest.permission.RECORD_AUDIO
@@ -402,25 +414,13 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
    * Works with both Bridge mode and Bridgeless mode (new architecture)
    */
   private fun sendEvent(eventName: String, params: WritableMap) {
-    // Use main thread handler - required for RCTDeviceEventEmitter
     val mainHandler = Handler(reactContext.mainLooper)
     mainHandler.post {
       try {
         val deviceEventEmitter = reactContext.getJSModule(RCTDeviceEventEmitter::class.java)
-        if (deviceEventEmitter == null) {
-          Log.e("ASR", "sendEvent($eventName) - DeviceEventEmitter is null!")
-          return@post
-        }
-        
-        // Emit the event
-        deviceEventEmitter.emit(eventName, params)
-        
-        // Only log non-volume events to avoid log spam
-        if (eventName != "onSpeechVolumeChanged") {
-          Log.d("ASR", "sendEvent($eventName) - Event emitted to JS")
-        }
+        deviceEventEmitter?.emit(eventName, params)
       } catch (e: Exception) {
-        Log.e("ASR", "sendEvent($eventName) - Error: ${e.message}", e)
+        // Silently ignore event emission errors
       }
     }
   }
@@ -446,14 +446,12 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
     val event = Arguments.createMap()
     event.putBoolean("error", false)
     sendEvent("onSpeechStart", event)
-    Log.d("ASR", "onReadyForSpeech()")
   }
 
   override fun onBeginningOfSpeech() {
     val event = Arguments.createMap()
     event.putBoolean("error", false)
     sendEvent("onSpeechStart", event)
-    Log.d("ASR", "onBeginningOfSpeech()")
   }
 
   override fun onRmsChanged(rmsdB: Float) {
@@ -466,17 +464,14 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
     val event = Arguments.createMap()
     event.putBoolean("isFinal", false)
     sendEvent("onSpeechRecognized", event)
-    Log.d("ASR", "onBufferReceived()")
   }
 
   override fun onEndOfSpeech() {
     val event = Arguments.createMap()
     event.putBoolean("error", false)
     sendEvent("onSpeechEnd", event)
-    Log.d("ASR", "onEndOfSpeech()")
     isRecognizing = false
   }
-
 
   override fun onError(error: Int) {
     isRecognizing = false
@@ -487,25 +482,20 @@ class Voice(context: ReactApplicationContext) : RecognitionListener {
     val event = Arguments.createMap()
     event.putMap("error", errorData)
     sendEvent("onSpeechError", event)
-    Log.d("ASR", "onError() - $errorMessage")
   }
 
   override fun onResults(results: Bundle?) {
     isRecognizing = false
-    Log.d("ASR", "onResults() called")
-    
     val arr = Arguments.createArray()
     
     if (results != null) {
       val matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-      
-      if (matches != null && matches.isNotEmpty()) {
+      if (matches != null) {
         for (result in matches) {
           if (!result.isNullOrEmpty()) {
             arr.pushString(result)
           }
         }
-        Log.d("ASR", "onResults() - ${arr.size()} results: ${matches.firstOrNull()}")
       }
     }
     

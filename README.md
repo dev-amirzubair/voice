@@ -1,6 +1,6 @@
 # React Native Voice
 
-[![npm](https://img.shields.io/npm/v/@react-native-voice/voice.svg?style=flat-square)](https://npmjs.com/package/@react-native-voice/voice)
+[![npm](https://img.shields.io/npm/v/@dev-amirzubair/react-native-voice.svg?style=flat-square)](https://npmjs.com/package/@dev-amirzubair/react-native-voice)
 
 🎤 React Native Voice Recognition library for iOS and Android (Online and Offline Support)
 
@@ -15,11 +15,11 @@
 ## Installation
 
 ```sh
-yarn add @react-native-voice/voice
+yarn add @dev-amirzubair/react-native-voice
 
 # or
 
-npm install @react-native-voice/voice --save
+npm install @dev-amirzubair/react-native-voice --save
 ```
 
 ### iOS Setup
@@ -35,7 +35,7 @@ No additional setup required - autolinking handles everything.
 ## Usage
 
 ```javascript
-import Voice from '@react-native-voice/voice';
+import Voice from '@dev-amirzubair/react-native-voice';
 
 // Set up event handlers
 Voice.onSpeechStart = () => console.log('Speech started');
@@ -59,7 +59,7 @@ await Voice.destroy();
 ```javascript
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, Button } from 'react-native';
-import Voice from '@react-native-voice/voice';
+import Voice from '@dev-amirzubair/react-native-voice';
 
 function SpeechToText() {
   const [results, setResults] = useState([]);
@@ -115,6 +115,7 @@ function SpeechToText() {
 | `Voice.removeAllListeners()` | Remove all event listeners | Android, iOS |
 | `Voice.isRecognizing()` | Check if currently recognizing | Android, iOS |
 | `Voice.getSpeechRecognitionServices()` | Get available speech engines | Android only |
+| `Voice.getSupportedLocales()` | Get the list of supported locales and the installed locales that can be used for on-device speech recognition. It is Promise (For iOS list is the same). Both Android and iOS not always returning 100% correct list, some languages work even if not on the list 🥲 | Android, iOS |
 
 ## Events
 
@@ -172,7 +173,7 @@ Add to your `app.json`:
 ```json
 {
   "expo": {
-    "plugins": ["@react-native-voice/voice"]
+    "plugins": ["@dev-amirzubair/react-native-voice"]
   }
 }
 ```
